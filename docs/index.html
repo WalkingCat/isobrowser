@@ -313,7 +313,7 @@
   }
 
   // Lazy-load udf.js (Universal Disk Format support) on first use.
-  const UDF_VERSION = 1;
+  const UDF_VERSION = 2;
   function loadUdf() {
     if (!udfPromise) {
       udfPromise = new Promise((resolve, reject) => {

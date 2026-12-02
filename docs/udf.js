@@ -75,19 +75,31 @@
 
   // Parse a File Entry (ICB). Returns { isDir, size, extents:[{loc, len}] }.
   function parseFileEntry(bytes, blockSize) {
+    const tagId = u16(bytes, 0);
     const isDir = bytes[27] === 4;
     const size = u64(bytes, 56);
+    // Extended File Entry (266) uses long_ad; File Entry (261) uses short_ad.
+    const longAd = tagId === 266;
+    const lEaOff = longAd ? 208 : 168;
+    const lAdOff = longAd ? 212 : 172;
+    const adStart = longAd ? 216 : 176;
+    const adSize = longAd ? 16 : 8;
+    const lEa = u32(bytes, lEaOff);
+    const lAd = u32(bytes, lAdOff);
     const extents = [];
-    // Allocation descriptors follow the Unique ID at offset 232.
-    let off = 232;
+    let off = adStart + lEa;
+    const end = Math.min(bytes.length, off + lAd);
     let remaining = size;
-    while (remaining > 0 && off + 16 <= bytes.length) {
-      const len = u32(bytes, off);
+    while (remaining > 0 && off + adSize <= end) {
+      const rawLen = u32(bytes, off);
+      const extentType = rawLen >>> 30;
+      const len = rawLen & 0x3FFFFFFF;
       const loc = u32(bytes, off + 4);
-      if (len === 0 && loc === 0) break;
-      extents.push({ loc, len });
-      remaining -= len;
-      off += 16;
+      if (len > 0) {
+        if (extentType === 0) extents.push({ loc, len });  // recorded
+        remaining -= len;                                  // allocated / not-recorded are zeros
+      }
+      off += adSize;
     }
     return { isDir, size, extents };
   }
