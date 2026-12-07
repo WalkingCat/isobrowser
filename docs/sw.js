@@ -4,7 +4,7 @@
 
 // AIF container support (used only when a session carries aif === true).
 // Non-fatal if the files are missing — ISO/ZIP/HFS still work.
-try { importScripts('lzma1.bundle.js?v=1', 'aif.js?v=2', 'udf.js?v=1'); } catch (e) {}
+try { importScripts('lzma1.bundle.js?v=1', 'aif.js?v=3', 'udf.js?v=1'); } catch (e) {}
 
 const sessions = new Map();
 const aifReaders = new WeakMap(); // session object -> Promise<AIF reader>

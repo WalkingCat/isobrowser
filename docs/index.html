@@ -291,7 +291,7 @@
   }
 
   // Lazy-load lzma1.bundle.js (LZMA codec) then aif.js (Aaru container reader).
-  const AIF_VERSION = 2;
+  const AIF_VERSION = 3;
   const LZMA_VERSION = 1;
   function loadAif() {
     if (!aifPromise) {
@@ -2629,7 +2629,7 @@
 
   // Register the Service Worker for HTML preview (needs HTTPS or localhost)
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js?v=2').catch(() => {});
+    navigator.serviceWorker.register('sw.js?v=3').catch(() => {});
   }
 })();
 </script>

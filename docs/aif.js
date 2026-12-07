@@ -292,8 +292,9 @@
     }
 
     var sectorSize = header.biggestSectorSize || 2048;
-    var blockStreams = new Map(); // blockOffset -> { sectorBytes, produced, slice, ensure }
+    var blockStreams = new Map(); // blockOffset -> { promise, lock } (LRU ordered)
     var STREAM_CHUNK = 256 * 1024; // decompress in 256 KiB steps
+    var STREAM_CACHE_MAX = 8;      // keep at most N decompressed blocks (N * block size)
 
     // Open a lazy stream for one data block: decompress just enough for each
     // requested sector, feeding compressed input in 256 KiB chunks. The stream
@@ -326,6 +327,7 @@
       }
 
       var first = await read(blockOffset + 36, Math.min(STREAM_CHUNK, bh.cmpLength));
+      if (first.length < 5) return wholePayload();
       var p = first[0];
       var lc = p % 9, lp = Math.floor((p - lc) / 9) % 5, pb = Math.floor((p - lc) / 9 / 5);
       var dictSize = first[1] | (first[2] << 8) | (first[3] << 16) | (first[4] << 24);
@@ -334,20 +336,52 @@
 
       stream.feed(first.subarray(5));
       var consumed = first.length;
+      var lock = Promise.resolve();
+
+      function feedTo(targetOut) {
+        // Feeds must run strictly in byte order: an interleaved reader would hand
+        // the decoder chunks out of sequence and desync the LZMA stream.
+        var run = lock.then(async function () {
+          while (stream.produced() < targetOut && !stream.done() && consumed < bh.cmpLength) {
+            var n = Math.min(STREAM_CHUNK, bh.cmpLength - consumed);
+            var chunk = await read(blockOffset + 36 + consumed, n);
+            if (!chunk.length) break;
+            stream.feed(chunk);
+            consumed += chunk.length;
+          }
+        });
+        lock = run.catch(function () {});
+        return run;
+      }
 
       return {
         sectorBytes: sectorBytes,
         produced: function () { return stream.produced(); },
         slice: function (s, l) { return stream.slice(s, l); },
-        ensure: async function (targetOut) {
-          while (stream.produced() < targetOut && !stream.done() && consumed < bh.cmpLength) {
-            var n = Math.min(STREAM_CHUNK, bh.cmpLength - consumed);
-            var chunk = await read(blockOffset + 36 + consumed, n);
-            stream.feed(chunk);
-            consumed += n;
-          }
-        }
+        ensure: feedTo
       };
+    }
+
+    // Look up (or open) the decompressed stream for a data block. The promise is
+    // cached so concurrent readers of the same block share one decoder.
+    function getBlockStream(blockOffset) {
+      var entry = blockStreams.get(blockOffset);
+      if (entry) {
+        blockStreams.delete(blockOffset);
+        blockStreams.set(blockOffset, entry);
+        return entry;
+      }
+      entry = { promise: openBlockStream(blockOffset), lock: Promise.resolve() };
+      // A failed open must not stay cached, or every retry would replay the error.
+      entry.promise.catch(function () {
+        if (blockStreams.get(blockOffset) === entry) blockStreams.delete(blockOffset);
+      });
+      blockStreams.set(blockOffset, entry);
+      if (blockStreams.size > STREAM_CACHE_MAX) {
+        var oldest = blockStreams.keys().next().value;
+        if (oldest !== blockOffset) blockStreams.delete(oldest);
+      }
+      return entry;
     }
 
     async function readSector(lba) {
@@ -364,11 +398,8 @@
         return null; // sector not dumped
       }
 
-      var stream = blockStreams.get(dec.blockOffset);
-      if (!stream) {
-        stream = await openBlockStream(dec.blockOffset);
-        blockStreams.set(dec.blockOffset, stream);
-      }
+      var entry = getBlockStream(dec.blockOffset);
+      var stream = await entry.promise;
 
       var targetOut = (dec.sectorInBlock + 1) * stream.sectorBytes;
       await stream.ensure(targetOut);
