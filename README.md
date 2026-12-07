@@ -39,13 +39,13 @@ Then open <http://localhost:8000/>.
 
 ## Caveats
 
-- **CORS is yours to arrange.** A URL can only be opened if the host answers with
-  CORS headers *and* supports HTTP Range requests. archive.org does; many hosts do
-  not, and the browser blocks the read regardless of what this app does. Either
-  download the image and open it locally, or put a proxy in front that adds
-  `Access-Control-Allow-Origin` and forwards `Range`.
-- The service worker — which lets HTML previews load their own CSS and images from
-  the image — needs HTTPS or `localhost`.
+- **CORS.** The host must send CORS headers, otherwise the browser blocks the read.
+  A browser extension that disables CORS (e.g. "Allow CORS", "CORS Unblock") gets
+  around this.
+- **Range requests.** The host must support HTTP Range requests — archive.org does.
+  Without them the image cannot be read at all.
+- **Service worker.** HTML previews with their own CSS and images need one, so it
+  requires HTTPS or `localhost`. Without it they still render, just without assets.
 
 ## Limitations
 
