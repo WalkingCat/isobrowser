@@ -155,7 +155,7 @@
           <button id="openFile" title="Open local file">📂 Local file</button>
           <button id="parse">🔍 Browse</button>
         </div>
-        <input type="file" id="fileInput" accept=".iso,.bin,.mdf,.zip,.aif" class="hidden">
+        <input type="file" id="fileInput" accept=".iso,.bin,.mdf,.img,.ima,.zip,.aif" class="hidden">
       </div>
     </div>
   </div>
@@ -2551,7 +2551,7 @@
     if (window.showOpenFilePicker) {
       try {
         const [handle] = await window.showOpenFilePicker({
-          types: [{ description: 'Archives', accept: { 'application/octet-stream': ['.iso', '.bin', '.mdf', '.zip'] } }]
+          types: [{ description: 'Archives', accept: { 'application/octet-stream': ['.iso', '.bin', '.mdf', '.img', '.ima', '.zip', '.aif'] } }]
         });
         parse(await handle.getFile(), handle);
       } catch (e) {}
