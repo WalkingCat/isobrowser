@@ -26,15 +26,26 @@ ZIP, ISO and IMG/IMA files found inside a disc open as a second-level listing.
 
 ## Running
 
-Serve `docs/` with any static file server:
+Open <https://walkingcat.github.io/isobrowser/> — that is the hosted copy.
+
+To run it yourself, serve `docs/` with any static file server:
 
 ```bash
 cd docs
 python -m http.server 8000
 ```
 
-Then open <http://localhost:8000/>. URL mode needs a host that supports Range
-requests and CORS; the service worker needs HTTPS or localhost.
+Then open <http://localhost:8000/>.
+
+## Caveats
+
+- **CORS is yours to arrange.** A URL can only be opened if the host answers with
+  CORS headers *and* supports HTTP Range requests. archive.org does; many hosts do
+  not, and the browser blocks the read regardless of what this app does. Either
+  download the image and open it locally, or put a proxy in front that adds
+  `Access-Control-Allow-Origin` and forwards `Range`.
+- The service worker — which lets HTML previews load their own CSS and images from
+  the image — needs HTTPS or `localhost`.
 
 ## Limitations
 
