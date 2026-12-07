@@ -1,4 +1,4 @@
-# isobrowser
+# ISO Browser
 
 A disc-image and archive browser that runs entirely in the browser. Point it at a
 URL or open a local file, and it lists the contents, previews files, downloads
