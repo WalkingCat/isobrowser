@@ -148,14 +148,14 @@
       <div class="modal-body">
         <div class="modal-row">
           <span>💿</span>
-          <input id="url" type="text" placeholder="Paste an ISO/BIN/MDF/ZIP/AIF link (requires Range support)">
+          <input id="url" type="text" placeholder="Paste an ISO/BIN/MDF/ZIP/AIF/WIM link (requires Range support)">
           <button id="paste" title="Paste">📋</button>
         </div>
         <div class="modal-row">
           <button id="openFile" title="Open local file">📂 Local file</button>
           <button id="parse">🔍 Browse</button>
         </div>
-        <input type="file" id="fileInput" accept=".iso,.bin,.mdf,.img,.ima,.zip,.aif" class="hidden">
+        <input type="file" id="fileInput" accept=".iso,.bin,.mdf,.img,.ima,.zip,.aif,.wim" class="hidden">
       </div>
     </div>
   </div>
@@ -239,6 +239,8 @@
   let udfPromise = null;                   // UDF: lazy-load promise for udf.js
   let fatVol = null;                       // FAT: volume handle (from FAT.parseVolume)
   let fatPromise = null;                   // FAT: lazy-load promise for fat.js
+  let wimVol = null;                       // WIM: volume handle (from WIM.open)
+  let wimPromise = null;                   // WIM: lazy-load promise for wim.js
   let zipFiles = null;                     // ZIP: complete file map, ready before progressive render finishes
   let dirSize = null;                      // Map: dir path -> accumulated descendant size
   let nodeByPath = null;                   // Map: node path -> node
@@ -341,11 +343,28 @@
     return fatPromise;
   }
 
+  const WIM_VERSION = 2;
+  function loadWim() {
+    if (!wimPromise) {
+      wimPromise = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'wim.js?v=' + WIM_VERSION;
+        s.onload = () => resolve(globalThis.WIM);
+        s.onerror = () => reject(new Error('Failed to load wim.js'));
+        document.head.appendChild(s);
+      });
+    }
+    return wimPromise;
+  }
+
   // Detect archive format: ISO 9660 (2048/2352-byte sectors), ZIP, or Apple HFS
   async function detectFormat(url) {
     const probe = await readRange(url, 0, 65536);
     detectProbe = probe;
     const sig = (off) => off + 5 < probe.length && ascii(probe.subarray(off, off + 5)) === 'CD001';
+    // WIM: "MSWIM\0\0\0" (normal) or "WLPWM\0\0\0" (pipable, unsupported)
+    if (probe.length >= 8 && ascii(probe.subarray(0, 5)) === 'MSWIM' && probe[5] === 0 && probe[6] === 0 && probe[7] === 0) return { type: 'wim' };
+    if (probe.length >= 8 && ascii(probe.subarray(0, 5)) === 'WLPWM' && probe[5] === 0 && probe[6] === 0 && probe[7] === 0) return { type: 'wim', pipable: true };
     // AIF (Aaru Image Format) is detected from the probe; check it before the
     // UDF anchor read so AIF files don't pay for that extra 8-byte request.
     if (probe.length >= 8 && ascii(probe.subarray(0, 8)) === 'AARUFRMT') return { type: 'aif' };
@@ -1081,6 +1100,9 @@
     if (fs === 'fat') {
       return await FAT.readFile((off, len) => readRange(currentUrl, off, len), fatVol, node);
     }
+    if (fs === 'wim') {
+      return await WIM.readFile((off, len) => readRange(currentUrl, off, len), wimVol, node);
+    }
     return await readData(currentUrl, node.lba, node.size);
   }
 
@@ -1514,7 +1536,7 @@
     if (['pdf'].includes(ext)) return 'pdf';
     if (['txt','inf','ini','cfg','conf','log','bbs','diz','nfo','md','xml','xsl','xslt','json','yml','yaml','toml','csv','tsv','css','js','jsx','ts','tsx','bat','cmd','sh','ps1','py','rb','pl','php','c','h','cpp','hpp','cs','java','go','rs','sql','diff','patch','map'].includes(ext)) return 'text';
     if (['mht','mhtml'].includes(ext)) return 'mht';
-    if (['zip','iso','bin','mdf','img','ima'].includes(ext)) return 'archive';
+    if (['zip','iso','bin','mdf','img','ima','wim'].includes(ext)) return 'archive';
     return readmeLike ? 'text' : null;
   }
 
@@ -1627,6 +1649,12 @@
           const key = n.path.slice(1).toLowerCase();
           files[key] = { cluster: n.cluster, size: n.size };
         }
+      } else if (archiveType === 'wim') {
+        for (const n of allNodes) {
+          if (n.isDir) continue;
+          const key = n.path.slice(1).toLowerCase();
+          files[key] = { reshdr: n.reshdr, size: n.size };
+        }
       } else {
         dirs[''] = { lba: rootLba, size: rootSize };
         for (const n of allNodes) {
@@ -1642,7 +1670,7 @@
         channel.port1.onmessage = () => resolve();
         navigator.serviceWorker.controller.postMessage({
           type: 'set-session', sessionId,
-          session: { url: currentHandle || currentFile || currentUrl, archiveType, sectorSize, dataOffset, entry, files, dirs, isJoliet, html: htmlText, aif: !!aifReader, hfsVol: hfsVol ? { baseOffset: hfsVol.baseOffset, alBlSt: hfsVol.alBlSt, blockSize: hfsVol.blockSize } : undefined, udfVol: archiveType === 'udf' ? { blockSize: udfVol.blockSize, partitionStart: udfVol.partitionStart } : undefined, fatVol: archiveType === 'fat' ? { bpb: fatVol.bpb, fat: fatVol.fat } : undefined }
+          session: { url: currentHandle || currentFile || currentUrl, archiveType, sectorSize, dataOffset, entry, files, dirs, isJoliet, html: htmlText, aif: !!aifReader, hfsVol: hfsVol ? { baseOffset: hfsVol.baseOffset, alBlSt: hfsVol.alBlSt, blockSize: hfsVol.blockSize } : undefined, udfVol: archiveType === 'udf' ? { blockSize: udfVol.blockSize, partitionStart: udfVol.partitionStart } : undefined, fatVol: archiveType === 'fat' ? { bpb: fatVol.bpb, fat: fatVol.fat } : undefined, wimVol: archiveType === 'wim' ? { guid: wimVol.guid, chunkSize: wimVol.chunkSize, compression: wimVol.compression } : undefined }
         }, [channel.port2]);
       });
       // Load the HTML at its real archive-relative path so the browser resolves
@@ -2139,6 +2167,7 @@
     try {
       aifReader = null;   // reset; a fresh AIF reader is created below when needed
       isoReadCache.clear();
+      wimVol = null;
       const fmt = await detectFormat(url);
       if (gen !== parseGen) return;
       if (!fmt) {
@@ -2322,6 +2351,86 @@
         await applyFileDescriptions();
         return true;
       }
+      // Mount a WIM image tree into the tree (BFS, post-order completion).
+      async function mountWim(read, vol) {
+        const images = await WIM.readTree(read, vol);
+        if (gen !== parseGen) return false;
+        const volName = images.length === 1 ? (images[0].name || '') : '';
+        const queue = [];
+        const pending = new Map();
+        const lookup = (p) => nodeByPath.get(p);
+        const showStatus = () => {
+          mainStatusEl.textContent = fmtStatus(totalBytes, fileCount, dirCount, volName);
+          mainStatusEl.classList.add('loading');
+        };
+        if (images.length === 1) {
+          queue.push({ dir: images[0].root, path: '', depth: 0 });
+        } else {
+          for (const img of images) {
+            const name = '[' + img.index + '] ' + (img.name || 'Image ' + img.index);
+            const child = { name, path: '/' + name, isDir: true, size: 0, depth: 1, date: '' };
+            allNodes.push(child);
+            nodeByPath.set(child.path, child);
+            appendTreeNode(child, child.depth, childBoxes, treeRoot);
+            appendFlatProgressive(child, flatList, lastChild);
+            dirSize.set(child.path, 0);
+            dirCount++;
+            setDirLoading(child, true);
+            queue.push({ dir: img.root, path: child.path, depth: 1 });
+            pending.set(child.path, 1);
+          }
+          showStatus();
+          await new Promise(r => setTimeout(r, 0));
+        }
+        let ops = 0;
+        for (let qi = 0; qi < queue.length; qi++) {
+          if ((++ops & 255) === 0) {
+            if (gen !== parseGen) return false;
+            showStatus();
+            await new Promise(r => setTimeout(r, 0));
+          }
+          const cur = queue[qi];
+          let subdirs = 0;
+          for (const e of cur.dir.children) {
+            const path = cur.path === '' ? '/' + e.name : cur.path + '/' + e.name;
+            const child = { name: e.name, path, isDir: e.isDir, size: e.size, depth: cur.depth + 1, date: e.date || '' };
+            if (!e.isDir) child.reshdr = e.reshdr;
+            allNodes.push(child);
+            nodeByPath.set(child.path, child);
+            appendTreeNode(child, child.depth, childBoxes, treeRoot);
+            appendFlatProgressive(child, flatList, lastChild);
+            if (child.isDir) {
+              dirSize.set(child.path, 0);
+              dirCount++;
+              subdirs++;
+              setDirLoading(child, true);
+              queue.push({ dir: e, path, depth: cur.depth + 1 });
+            } else {
+              onFileAdded(child, dirSize, nodeByPath);
+              fileCount++;
+              totalBytes += child.size;
+            }
+          }
+          pending.set(cur.path, subdirs);
+          if (subdirs === 0) completeDir(pending, lookup, cur.path);
+        }
+        if (gen !== parseGen) return false;
+        mainStatusEl.textContent = fmtStatus(totalBytes, fileCount, dirCount, volName);
+        mainStatusEl.classList.remove('loading');
+        const ordered = [];
+        (function walk(container) {
+          for (const el of container.children) {
+            const n = el._node;
+            if (!n) continue;
+            ordered.push(n);
+            const box = n.isDir ? childBoxes.get(n.path) : null;
+            if (box) walk(box);
+          }
+        })(treeRoot);
+        allNodes = ordered;
+        await applyFileDescriptions();
+        return true;
+      }
       if (fmt.type === 'udf') {
         archiveType = 'udf';
         await loadUdf();
@@ -2360,6 +2469,20 @@
         const vol = await FAT.parseVolume(fatRead, bpb);
         fatVol = vol;
         await mountFat(fatRead, vol);
+        return;
+      }
+      if (fmt.type === 'wim') {
+        archiveType = 'wim';
+        if (fmt.pipable) throw new Error('Pipable WIM files are not supported');
+        await loadWim();
+        const wimRead = (off, len) => {
+          if (detectProbe && off + len <= detectProbe.length) return Promise.resolve(detectProbe.subarray(off, off + len));
+          return readRange(url, off, len);
+        };
+        const vol = await WIM.open(wimRead);
+        if (gen !== parseGen) return;
+        wimVol = vol;
+        await mountWim(wimRead, vol);
         return;
       }
       if (fmt.type === 'aif') {
@@ -2551,7 +2674,7 @@
     if (window.showOpenFilePicker) {
       try {
         const [handle] = await window.showOpenFilePicker({
-          types: [{ description: 'Archives', accept: { 'application/octet-stream': ['.iso', '.bin', '.mdf', '.img', '.ima', '.zip', '.aif'] } }]
+          types: [{ description: 'Archives', accept: { 'application/octet-stream': ['.iso', '.bin', '.mdf', '.img', '.ima', '.zip', '.aif', '.wim'] } }]
         });
         parse(await handle.getFile(), handle);
       } catch (e) {}
@@ -2629,7 +2752,7 @@
 
   // Register the Service Worker for HTML preview (needs HTTPS or localhost)
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js?v=3').catch(() => {});
+    navigator.serviceWorker.register('sw.js?v=5').catch(() => {});
   }
 })();
 </script>

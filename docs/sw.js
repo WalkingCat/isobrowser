@@ -4,7 +4,7 @@
 
 // AIF container support (used only when a session carries aif === true).
 // Non-fatal if the files are missing — ISO/ZIP/HFS still work.
-try { importScripts('lzma1.bundle.js?v=1', 'aif.js?v=3', 'udf.js?v=1'); } catch (e) {}
+try { importScripts('lzma1.bundle.js?v=1', 'aif.js?v=3', 'udf.js?v=1', 'wim.js?v=2'); } catch (e) {}
 
 const sessions = new Map();
 const aifReaders = new WeakMap(); // session object -> Promise<AIF reader>
@@ -167,6 +167,7 @@ async function readFileData(session, f) {
     if (session.archiveType === 'hfs') return readHfsFile(session, f);
     if (session.archiveType === 'udf') return readUdfFile(session, f);
     if (session.archiveType === 'fat') return readFatFile(session, f);
+    if (session.archiveType === 'wim') return readWimFile(session, f);
     if (session.aif) return readAifFile(session, f);
     return readIso(session, f);
   }
@@ -285,6 +286,11 @@ async function readFatFile(session, f) {
     c = fatOf(c);
   }
   return out;
+}
+
+async function readWimFile(session, f) {
+  if (!f.reshdr || !f.size) return new Uint8Array(0);
+  return WIM.readFile((off, len) => fetchRange(session.url, off, len), session.wimVol, f);
 }
 
 // ---- ISO directory fallback: re-walk only the un-parsed path on a miss ----
