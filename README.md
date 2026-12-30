@@ -11,6 +11,7 @@ image never has to be downloaded whole.
 - **UDF** — single type-1 partition, UDF 1.02 / 2.x; preferred on ISO/UDF bridge discs
 - **HFS** — classic HFS via the Apple Partition Map (data fork only)
 - **FAT12 / FAT16** — `.img` / `.ima` floppy and disk images
+- **WIM** — single-part, non-solid WIMs with LZX or XPRESS compression
 - **ZIP** — including archives nested inside a disc
 - **AIF** — Aaru Image Format, LZMA1-compressed blocks decompressed incrementally
 
@@ -49,8 +50,9 @@ Then open <http://localhost:8000/>.
 
 ## Limitations
 
-No HFS+, FAT32, 7z, RAR, tar or LZMA2. HFS resource forks are ignored, UDF
-metadata partitions are unsupported, and `.mds` sidecars are not parsed.
+No HFS+, FAT32, 7z, RAR, tar, LZMA2/LZMS or pipable/split/ESD WIMs. HFS resource
+forks are ignored, UDF metadata partitions are unsupported, and `.mds` sidecars
+are not parsed.
 
 ## Third-party
 
